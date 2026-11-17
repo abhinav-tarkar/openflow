@@ -1,0 +1,18 @@
+{
+  "server_url": "ws://localhost:8000/ws",
+  "api_token": "",
+  "hotkeys": {
+    "dictate": ["ctrl", "space"],
+    "conversation": ["ctrl", "shift", "space"]
+  },
+  "suppress_hotkey": true,
+  "language": null,
+  "inject_method": "paste",
+  "capture_selection": true,
+  "selection_skip_apps": [],
+  "vad_threshold": 0.5,
+  "hands_free_auto_stop_s": 45,
+  "input_device": null,
+  "keep_mic_warm": false,
+  "overlay": true
+}

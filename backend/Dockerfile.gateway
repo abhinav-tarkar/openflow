@@ -1,0 +1,8 @@
+FROM python:3.11-slim
+WORKDIR /app
+COPY requirements-gateway.txt .
+RUN pip install --no-cache-dir -r requirements-gateway.txt
+COPY config.py server.py ./
+EXPOSE 8000
+# One uvicorn process per CPU core is plenty: each holds thousands of idle sockets.
+CMD ["sh", "-c", "uvicorn server:app --host 0.0.0.0 --port 8000 --workers ${GATEWAY_PROCS:-2} --ws-max-size 16777216 --timeout-keep-alive 30"]

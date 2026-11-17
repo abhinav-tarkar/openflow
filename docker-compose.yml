@@ -1,0 +1,156 @@
+# OpenFlow — self-hosted, zero-API-cost voice dictation backend.
+#
+#   GPU (NVIDIA, 200+ concurrent):   docker compose --profile gpu up -d
+#   CPU / low-VRAM (Ollama):         docker compose --profile cpu up -d
+#   Scale STT/LLM workers:           docker compose --profile gpu up -d --scale worker-gpu=2
+#
+# Every image and model here is free and open source. Models download once into ./models.
+
+x-common-env: &common-env
+  REDIS_URL: redis://redis:6379/0
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  JOB_TTL_S: ${JOB_TTL_S:-60}
+  MAX_SELECTED_CHARS: ${MAX_SELECTED_CHARS:-12000}
+
+services:
+  redis:
+    image: valkey/valkey:8-alpine   # BSD-licensed Redis fork, 100% compatible
+    command: ["valkey-server", "--save", "", "--appendonly", "no",
+              "--maxmemory", "2gb", "--maxmemory-policy", "noeviction",
+              "--tcp-backlog", "2048", "--maxclients", "20000"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  gateway:
+    build: { context: ./backend, dockerfile: Dockerfile.gateway }
+    environment:
+      <<: *common-env
+      API_TOKEN: ${API_TOKEN:-}
+      GATEWAY_PROCS: ${GATEWAY_PROCS:-2}
+      MAX_QUEUE_DEPTH: ${MAX_QUEUE_DEPTH:-2000}
+      MAX_AUDIO_S: ${MAX_AUDIO_S:-120}
+    # Localhost-only by default. For a team server set GATEWAY_BIND=0.0.0.0 AND an API_TOKEN.
+    ports: ["${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-8000}:8000"]
+    depends_on:
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+    ulimits:
+      nofile: { soft: 65535, hard: 65535 }
+
+  # ------------------------------------------------------------------ GPU profile
+  vllm:
+    profiles: ["gpu"]
+    image: vllm/vllm-openai:${VLLM_TAG:-latest}
+    command:
+      - --model=${LLM_HF_MODEL:-Qwen/Qwen2.5-7B-Instruct-AWQ}
+      - --served-model-name=qwen2.5-7b
+      - --max-model-len=${VLLM_MAX_MODEL_LEN:-4096}
+      - --max-num-seqs=${VLLM_MAX_NUM_SEQS:-256}          # continuous-batching width
+      - --gpu-memory-utilization=${VLLM_GPU_UTIL:-0.70}  # leave room for Whisper
+      - --enable-prefix-caching                            # system prompt + few-shots cached once
+      - --port=8001
+    environment:
+      HF_HOME: /models/hf
+      HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}               # optional; models are public
+    volumes: ["./models:/models"]
+    ipc: host
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 90
+      start_period: 120s
+
+  worker-gpu:
+    profiles: ["gpu"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+      args:
+        BASE_IMAGE: nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
+        INSTALL_TTS: ${ENABLE_TTS:-false}
+    environment:
+      <<: *common-env
+      STT_BACKEND: faster_whisper
+      STT_MODEL: ${STT_MODEL:-large-v3-turbo}      # or distil-large-v3 (English, faster)
+      STT_DEVICE: cuda
+      STT_COMPUTE_TYPE: ${STT_COMPUTE_TYPE:-float16}
+      STT_BATCH_SIZE: ${STT_BATCH_SIZE:-24}
+      STT_BATCH_WINDOW_MS: ${STT_BATCH_WINDOW_MS:-15}
+      STT_LANGUAGE: ${STT_LANGUAGE:-}
+      STT_HOTWORDS: ${STT_HOTWORDS:-}
+      MODEL_CACHE_DIR: /models/whisper
+      LLM_BASE_URL: http://vllm:8001/v1
+      LLM_MODEL: qwen2.5-7b
+      LLM_CONCURRENCY: ${LLM_CONCURRENCY:-256}
+      WORKER_MAX_INFLIGHT: ${WORKER_MAX_INFLIGHT:-256}
+      ENABLE_TTS: ${ENABLE_TTS:-false}
+      TTS_BACKEND: ${TTS_BACKEND:-kokoro}
+      HF_HOME: /models/hf
+    volumes: ["./models:/models"]
+    depends_on:
+      redis: { condition: service_healthy }
+      vllm: { condition: service_healthy }
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+
+  # ------------------------------------------------------------------ CPU / low-VRAM profile
+  ollama:
+    profiles: ["cpu"]
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-4}
+      OLLAMA_KEEP_ALIVE: 24h
+    volumes: ["./models/ollama:/root/.ollama"]
+    restart: unless-stopped
+
+  ollama-pull:                       # one-shot: downloads the model, then exits
+    profiles: ["cpu"]
+    image: ollama/ollama:latest
+    environment: { OLLAMA_HOST: "http://ollama:11434" }
+    entrypoint: ["sh", "-c", "sleep 3 && ollama pull ${OLLAMA_MODEL:-qwen2.5:3b-instruct}"]
+    depends_on: [ollama]
+    restart: "no"
+
+  worker-cpu:
+    profiles: ["cpu"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+      args:
+        BASE_IMAGE: python:3.11-slim
+        INSTALL_TTS: ${ENABLE_TTS:-false}
+    environment:
+      <<: *common-env
+      STT_BACKEND: ${CPU_STT_BACKEND:-faster_whisper}   # or whisper_cpp (see README)
+      STT_MODEL: ${CPU_STT_MODEL:-small}
+      STT_DEVICE: cpu
+      STT_COMPUTE_TYPE: int8
+      STT_CPU_THREADS: ${STT_CPU_THREADS:-4}
+      STT_BATCH_SIZE: ${CPU_STT_BATCH_SIZE:-4}
+      STT_LANGUAGE: ${STT_LANGUAGE:-}
+      WHISPER_CPP_URL: ${WHISPER_CPP_URL:-http://host.docker.internal:8080/inference}
+      MODEL_CACHE_DIR: /models/whisper
+      LLM_BASE_URL: http://ollama:11434/v1
+      LLM_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b-instruct}
+      LLM_CONCURRENCY: ${OLLAMA_NUM_PARALLEL:-4}
+      WORKER_MAX_INFLIGHT: 64
+      ENABLE_TTS: ${ENABLE_TTS:-false}
+      HF_HOME: /models/hf
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: ["./models:/models"]
+    depends_on:
+      redis: { condition: service_healthy }
+      ollama-pull: { condition: service_completed_successfully }
+    restart: unless-stopped

@@ -1,0 +1,16 @@
+# Smoke-test overlay: full stack (valkey + gateway + worker container) with mock STT/LLM,
+# so the whole pipeline can be exercised in CI or on a machine without a GPU.
+#   docker compose -f docker-compose.yml -f docker-compose.test.yml --profile test up -d --build
+services:
+  worker-mock:
+    profiles: ["test"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+      args: { BASE_IMAGE: "python:3.11-slim" }
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      STT_BACKEND: mock
+      LLM_BACKEND: mock
+    depends_on:
+      redis: { condition: service_healthy }

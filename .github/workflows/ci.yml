@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: Lint and tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install Redis
+        run: sudo apt-get update && sudo apt-get install -y redis-server
+      - name: Install dependencies
+        run: |
+          pip install -r backend/requirements-gateway.txt -r backend/requirements-worker.txt
+          pip install numpy onnxruntime websockets pyperclip pytest ruff
+      - name: Lint
+        run: ruff check .
+      - name: Tests
+        run: pytest -q
+
+  docker:
+    name: Docker images and full-stack smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose for every profile
+        run: docker compose --profile gpu --profile cpu --profile test -f docker-compose.yml -f docker-compose.test.yml config -q
+      - name: Build gateway and worker (CPU) images, start the stack with mock models
+        run: docker compose -f docker-compose.yml -f docker-compose.test.yml --profile test up -d --build
+      - name: Wait for the gateway and worker
+        run: |
+          for i in $(seq 1 60); do
+            curl -sf localhost:8000/health | grep -q '"workers":1' && exit 0
+            sleep 2
+          done
+          docker compose -f docker-compose.yml -f docker-compose.test.yml --profile test logs
+          exit 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 200 concurrent users against the containers
+        run: |
+          pip install websockets numpy
+          python scripts/loadtest.py --clients 200 | tee result.txt
+          grep -q "ok=200 errors=0" result.txt
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker-compose.test.yml --profile test logs

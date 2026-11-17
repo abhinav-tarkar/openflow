@@ -1,0 +1,16 @@
+# GPU build (default): CUDA 12 + cuDNN 9, which CTranslate2 >= 4.5 (faster-whisper) needs.
+# CPU build: docker compose passes BASE_IMAGE=python:3.11-slim
+ARG BASE_IMAGE=nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
+FROM ${BASE_IMAGE}
+ARG INSTALL_TTS=false
+ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 HF_HOME=/models/hf
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 ca-certificates \
+      $(command -v python3 >/dev/null || echo python3 python3-pip) \
+      $( [ "$INSTALL_TTS" = "true" ] && echo espeak-ng ) \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements-worker.txt requirements-tts.txt ./
+RUN python3 -m pip install --no-cache-dir -r requirements-worker.txt \
+    && if [ "$INSTALL_TTS" = "true" ]; then python3 -m pip install --no-cache-dir -r requirements-tts.txt; fi
+COPY config.py prompts.py stt.py llm.py tts.py worker.py ./
+CMD ["python3", "worker.py"]
