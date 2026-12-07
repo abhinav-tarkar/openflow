@@ -1,9 +1,9 @@
 # OpenFlow
 
-[![CI](https://github.com/abhinavspambox/openflow/actions/workflows/ci.yml/badge.svg)](https://github.com/abhinavspambox/openflow/actions/workflows/ci.yml)
+[![CI](https://github.com/abhinav-tarkar/openflow/actions/workflows/ci.yml/badge.svg)](https://github.com/abhinav-tarkar/openflow/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**[Try the interactive demo →](https://abhinavspambox.github.io/projects/openflow/demo.html)** (runs in the browser with scripted speech; no install)
+**[Try the interactive demo →](https://abhinav-tarkar.github.io/projects/openflow/demo.html)** (runs in the browser with scripted speech; no install)
 
 A self-hosted, 100% open-source voice dictation and command engine, in the style of Wispr Flow / OpenWhispr.
 Hold a hotkey, speak, and clean text appears at your cursor in any app. Select text first and your
@@ -75,7 +75,7 @@ The GPU profile needs Linux (or WSL2) with Docker, the NVIDIA driver and the
 ## 2. Run the backend
 
 ```bash
-git clone https://github.com/abhinavspambox/openflow.git && cd openflow
+git clone https://github.com/abhinav-tarkar/openflow.git && cd openflow
 cp .env.example .env            # for a shared server: GATEWAY_BIND=0.0.0.0 and a long API_TOKEN
 ```
 
