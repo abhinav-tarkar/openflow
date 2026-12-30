@@ -1,5 +1,7 @@
 # OpenFlow
 
+> **Archived.** This project is finished and no longer developed or updated for security. The code stays here to read and reuse. My current work is at [abhinav-tarkar.github.io](https://abhinav-tarkar.github.io/).
+
 [![CI](https://github.com/abhinav-tarkar/openflow/actions/workflows/ci.yml/badge.svg)](https://github.com/abhinav-tarkar/openflow/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
