@@ -1,20 +1,34 @@
 name: CI
 
+# Free: public repository, standard Linux runners, hard time limits, and no run for documentation-only changes.
 on:
   push:
+    branches: [main]
+    paths-ignore: ["**.md", "LICENSE"]
   pull_request:
+    paths-ignore: ["**.md", "LICENSE"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     name: Lint and tests (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         python: ["3.11", "3.12"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
           cache: pip
@@ -32,8 +46,10 @@ jobs:
   docker:
     name: Docker images and full-stack smoke test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
       - name: Validate compose for every profile
         run: docker compose --profile gpu --profile cpu --profile test -f docker-compose.yml -f docker-compose.test.yml config -q
       - name: Build gateway and worker (CPU) images, start the stack with mock models
@@ -46,7 +62,7 @@ jobs:
           done
           docker compose -f docker-compose.yml -f docker-compose.test.yml --profile test logs
           exit 1
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: 200 concurrent users against the containers
